@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math"
 	"net/netip"
 	"os"
 	"os/signal"
@@ -81,10 +82,10 @@ func (s *size) Set(v string) error {
 		}
 	}
 	n, err := strconv.ParseFloat(v, 64)
-	if err != nil || n < 0 {
+	if n *= float64(factor); err != nil || !(n >= 0 && n < math.MaxInt) {
 		return errors.New("want a number like 500K or 2M")
 	}
-	*s = size(n * float64(factor))
+	*s = size(n)
 	return nil
 }
 

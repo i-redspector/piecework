@@ -380,10 +380,13 @@ func (c *Client) banned(ip netip.Addr) bool {
 // from there. It is called with mu held.
 func (t *Torrent) ban(p *peer, why string) {
 	ip := p.addr.Addr()
-	t.log.Warn("banned", "addr", ip, "client", p.client, "reason", why)
 	t.c.mu.Lock()
+	known := t.c.bans[ip]
 	t.c.bans[ip] = true
 	t.c.mu.Unlock()
+	if !known {
+		t.log.Warn("banned", "addr", ip, "client", p.client, "reason", why)
+	}
 	for q := range t.peers {
 		if q.addr.Addr() == ip {
 			q.close(errBanned)
