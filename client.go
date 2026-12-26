@@ -26,6 +26,7 @@ import (
 
 	"github.com/i-redspector/piecework/internal/dht"
 	"github.com/i-redspector/piecework/internal/tracker"
+	"github.com/i-redspector/piecework/internal/utp"
 	"github.com/i-redspector/piecework/internal/wire"
 	"github.com/i-redspector/piecework/metainfo"
 )
@@ -74,6 +75,7 @@ type Client struct {
 	cancel    context.CancelFunc
 	ln        net.Listener
 	udp       net.PacketConn // nil without DHT and uTP
+	utp       *utp.Socket
 	trackers  *tracker.Client
 	up, down  *limiter
 	dht       *dht.Node
@@ -118,15 +120,21 @@ func New(cfg Config) (*Client, error) {
 	}
 	copy(c.id[:], peerIDPrefix)
 	rand.Read(c.id[len(peerIDPrefix):])
-	if c.ln, err = c.net.Listen(cfg.Port); err != nil {
-		return nil, err
-	}
-	c.port = portOf(c.ln.Addr())
 	c.trackers = &tracker.Client{ListenPacket: func() (net.PacketConn, error) { return c.net.ListenPacket(0) }}
 	c.ctx, c.cancel = context.WithCancel(context.Background())
-	if err := c.startUDP(); err != nil {
+	for try := 1; ; try++ {
+		if c.ln, err = c.net.Listen(cfg.Port); err != nil {
+			return nil, err
+		}
+		c.port = portOf(c.ln.Addr())
+		if err = c.startUDP(); err == nil {
+			break
+		}
 		c.ln.Close()
-		return nil, err
+		if cfg.Port != 0 || try == 10 {
+			return nil, err
+		}
+		// Any port will do, but it must be free for TCP and UDP.
 	}
 	c.wg.Go(func() { c.accept(c.ln, false) })
 	return c, nil
@@ -229,6 +237,9 @@ func (c *Client) Close() error {
 		<-t.stopped
 	}
 	c.cancel()
+	if c.utp != nil {
+		c.utp.Close()
+	}
 	if c.udp != nil {
 		c.udp.Close()
 	}
@@ -304,10 +315,58 @@ func (c *Client) greet(conn net.Conn, utp bool) {
 	t.serve(conn, addr, &h, true, utp)
 }
 
-// dial connects to a peer.
-func (c *Client) dial(ctx context.Context, a netip.AddrPort) (conn net.Conn, utp bool, err error) {
-	conn, err = c.net.Dial(ctx, a)
-	return conn, false, err
+// dial connects to a peer, with TCP if possible. Behind some routers a peer can
+// only be reached with uTP, so that is tried when TCP fails or takes long.
+func (c *Client) dial(ctx context.Context, a netip.AddrPort) (conn net.Conn, overUTP bool, err error) {
+	if c.utp == nil {
+		conn, err = c.net.Dial(ctx, a)
+		return conn, false, err
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	type result struct {
+		conn net.Conn
+		utp  bool
+		err  error
+	}
+	results := make(chan result)
+	try := func(utp bool, dial func(context.Context, netip.AddrPort) (net.Conn, error)) {
+		conn, err := dial(ctx, a)
+		select {
+		case results <- result{conn, utp, err}:
+		case <-ctx.Done():
+			if err == nil {
+				conn.Close() // the other one was faster
+			}
+		}
+	}
+	c.wg.Go(func() { try(false, c.net.Dial) })
+	late := time.NewTimer(2 * time.Second)
+	defer late.Stop()
+	second, running := false, 1
+	for {
+		start := false
+		select {
+		case r := <-results:
+			if r.err == nil {
+				return r.conn, r.utp, nil
+			}
+			err, start = r.err, true
+			running--
+		case <-late.C:
+			start = true
+		case <-ctx.Done():
+			return nil, false, ctx.Err()
+		}
+		if start && !second {
+			second = true
+			running++
+			c.wg.Go(func() { try(true, c.utp.Dial) })
+		}
+		if running == 0 {
+			return nil, false, err
+		}
+	}
 }
 
 func (c *Client) banned(ip netip.Addr) bool {

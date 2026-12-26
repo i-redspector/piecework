@@ -13,6 +13,7 @@ import (
 
 	"github.com/i-redspector/piecework/internal/dht"
 	"github.com/i-redspector/piecework/internal/tracker"
+	"github.com/i-redspector/piecework/internal/utp"
 )
 
 const (
@@ -199,22 +200,34 @@ func printableURL(s string) string {
 
 // startUDP opens the port for UDP, which the DHT and uTP share.
 func (c *Client) startUDP() error {
-	if c.cfg.NoDHT {
+	if c.cfg.NoDHT && c.cfg.NoUTP {
 		return nil
 	}
 	pc, err := c.net.ListenPacket(c.port)
 	if err != nil {
 		return err
 	}
+	if u, ok := pc.(*net.UDPConn); ok {
+		u.SetReadBuffer(4 << 20) // the system may allow less
+	}
 	c.udp = pc
 	send := func(b []byte, to netip.AddrPort) { pc.WriteTo(b, net.UDPAddrFromAddrPort(to)) }
-	saved, _ := os.ReadFile(filepath.Join(c.cfg.StateDir, "dht"))
-	nodes := c.cfg.DHTNodes
-	if nodes == nil {
-		nodes = DHTNodes
+	if !c.cfg.NoUTP {
+		c.utp = utp.New(pc.LocalAddr(), send)
+		c.wg.Go(func() { c.accept(c.utp, true) })
 	}
-	c.dht = dht.New(dht.Config{Send: send, Bootstrap: nodes, Saved: saved, Log: c.log})
-	c.wg.Go(func() { c.dht.Run(c.ctx) })
+	if !c.cfg.NoDHT {
+		var saved []byte
+		if c.cfg.StateDir != "" {
+			saved, _ = os.ReadFile(filepath.Join(c.cfg.StateDir, "dht"))
+		}
+		nodes := c.cfg.DHTNodes
+		if nodes == nil {
+			nodes = DHTNodes
+		}
+		c.dht = dht.New(dht.Config{Send: send, Bootstrap: nodes, Saved: saved, Log: c.log})
+		c.wg.Go(func() { c.dht.Run(c.ctx) })
+	}
 	c.wg.Go(func() { c.readPackets(pc) })
 	return nil
 }
@@ -237,7 +250,11 @@ func (c *Client) readPackets(pc net.PacketConn) {
 		// Messages of the DHT are dictionaries, and those of uTP begin with a
 		// byte whose lower half is 1.
 		if n > 0 && b[0] == 'd' {
-			c.dht.Handle(b[:n], a)
+			if c.dht != nil {
+				c.dht.Handle(b[:n], a)
+			}
+		} else if c.utp != nil {
+			c.utp.Handle(b[:n], a)
 		}
 	}
 }

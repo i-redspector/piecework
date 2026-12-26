@@ -6,13 +6,19 @@ import (
 	"fmt"
 	"log/slog"
 	"math/rand/v2"
+	"net/http"
+	"net/http/httptest"
 	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
+	"strconv"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
 
+	"github.com/i-redspector/piecework/internal/bencode"
 	"github.com/i-redspector/piecework/internal/simnet"
 	"github.com/i-redspector/piecework/metainfo"
 )
@@ -180,4 +186,120 @@ func TestSwarm(t *testing.T) {
 func newNet(t *testing.T) *simnet.Net {
 	t.Cleanup(func() { time.Sleep(time.Hour) })
 	return simnet.New()
+}
+
+// Clients that know nothing but one node of the DHT find each other, get the info
+// dictionary and download, although no TCP gets through to the one that has the
+// files.
+func TestDHTAndUTP(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		dir, tor := content(t, 1<<16, 3*mb, mb)
+		n := newNet(t)
+		quiet := func(nodes ...string) func(*Config) {
+			return func(c *Config) { c.NoDHT, c.DHTNodes, c.Log = false, nodes, nil }
+		}
+		var first string
+		for i := range 20 {
+			c := start(t, n.Host(fmt.Sprintf("20.0.%d.1", i), fastLink), t.TempDir(), quiet(first))
+			defer c.Close()
+			if i == 0 {
+				first = c.testAddr().String()
+			}
+			time.Sleep(10 * time.Second)
+		}
+		h := n.Host("30.0.0.1", fastLink)
+		h.BlockTCP()
+		seed := start(t, h, dir, quiet(first))
+		defer seed.Close()
+		add(t, seed, tor)
+		time.Sleep(time.Minute)
+		to := t.TempDir()
+		c := start(t, n.Host("30.0.0.2", fastLink), to, quiet(first))
+		defer c.Close()
+		x, err := c.AddMagnet(&metainfo.Magnet{Hash: tor.Info.Hash()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		done := make(chan bool)
+		go func() {
+			for !x.complete() {
+				for _, p := range x.Peers() {
+					if !p.UTP {
+						t.Error("connected over TCP")
+					}
+				}
+				time.Sleep(time.Second)
+			}
+			close(done)
+		}()
+		t.Log("took", wait(t, x, 2*time.Minute))
+		<-done
+		same(t, tor.Info, dir, to)
+	})
+}
+
+// Two trackers of the first tier, one of which fails, and one that must not be
+// asked.
+func TestTrackers(t *testing.T) {
+	var mu sync.Mutex
+	var log []string
+	peers := map[string]bool{}
+	serve := func(name string, fail bool) *httptest.Server {
+		s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			mu.Lock()
+			defer mu.Unlock()
+			q := r.URL.Query()
+			log = append(log, fmt.Sprint(name, " ", q.Get("event"), " ", q.Get("left") == "0"))
+			if fail {
+				http.Error(w, "broken", 500)
+				return
+			}
+			var list []byte
+			for p := range peers {
+				list = append(list, p...)
+			}
+			port, _ := strconv.Atoi(q.Get("port"))
+			peers[string([]byte{127, 0, 0, 1, byte(port >> 8), byte(port)})] = true
+			w.Write(bencode.Append(nil, bencode.Dict{"interval": 1800, "peers": list}))
+		}))
+		t.Cleanup(s.Close)
+		return s
+	}
+	bad, good, other := serve("bad", true), serve("good", false), serve("other", false)
+	dir, tor := content(t, 1<<16, mb)
+	tor.Trackers = [][]string{{bad.URL + "/announce", good.URL + "/announce"}, {other.URL + "/announce"}}
+	seed := start(t, nil, dir)
+	wait(t, add(t, seed, tor), 10*time.Second)
+	for {
+		mu.Lock()
+		n := len(peers)
+		mu.Unlock()
+		if n > 0 {
+			break
+		}
+		time.Sleep(time.Millisecond)
+	}
+	to := t.TempDir()
+	c := start(t, nil, to)
+	x := add(t, c, tor)
+	wait(t, x, 20*time.Second)
+	for want := "good completed true"; ; time.Sleep(time.Millisecond) {
+		mu.Lock()
+		ok := slices.Contains(log, want)
+		mu.Unlock()
+		if ok {
+			break
+		}
+	}
+	c.Close()
+	seed.Close()
+	same(t, tor.Info, dir, to)
+	count := map[string]int{}
+	for _, l := range log {
+		count[l]++
+	}
+	if count["good started true"] != 1 || count["good started false"] != 1 || count["good completed true"] != 1 ||
+		count["good stopped true"] != 2 || count["other started true"]+count["other started false"] > 0 {
+		t.Error("trackers were told", count)
+	}
 }
