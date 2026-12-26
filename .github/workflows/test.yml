@@ -1,0 +1,52 @@
+name: test
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: stable
+      - run: go vet ./...
+      - run: go test -v ./...
+      - run: go test -bench . -run '^$' . ./internal/utp
+  race:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: stable
+      - run: test -z "$(gofmt -l .)"
+      - run: go test -race -timeout 20m ./...
+      - run: go test -run '^$' -fuzz FuzzPeer -fuzztime 60s -fuzzminimizetime 1x .
+      - run: go test -run '^$' -fuzz FuzzParse -fuzztime 20s -fuzzminimizetime 1x ./metainfo
+      - run: go test -run '^$' -fuzz FuzzDecode -fuzztime 20s -fuzzminimizetime 1x ./internal/bencode
+      - run: go test -run '^$' -fuzz FuzzRead -fuzztime 20s -fuzzminimizetime 1x ./internal/wire
+      - run: go test -run '^$' -fuzz FuzzHandle -fuzztime 20s -fuzzminimizetime 1x ./internal/dht
+      - run: go test -run '^$' -fuzz FuzzHandle -fuzztime 20s -fuzzminimizetime 1x ./internal/utp
+  # Transfers to and from Transmission, libtorrent and aria2.
+  interop:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: stable
+      - run: sudo apt-get update && sudo apt-get install -y transmission-daemon transmission-cli aria2 python3-libtorrent
+      - run: transmission-daemon --version; aria2c --version | head -1; /usr/bin/python3 -c 'import libtorrent; print("libtorrent", libtorrent.version)'
+      - run: go test -v ./interop
+        env:
+          ALL_CLIENTS: 1
