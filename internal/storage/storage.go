@@ -286,9 +286,9 @@ func (s *Store) Verify(i int) (bool, error) {
 	return metainfo.Hash(h.Sum(nil)) == s.info.PieceHash(i), nil
 }
 
-// Check verifies all pieces and calls found for each good one, from several
-// goroutines. Files that are missing or too short just have no good pieces.
-func (s *Store) Check(ctx context.Context, found func(i int)) error {
+// Check verifies all pieces and calls result for each, from several goroutines.
+// Files that are missing or too short just have no good pieces.
+func (s *Store) Check(ctx context.Context, result func(i int, ok bool)) error {
 	stats, err := s.Stat()
 	if err != nil {
 		return err
@@ -302,12 +302,11 @@ func (s *Store) Check(ctx context.Context, found func(i int)) error {
 				if i >= s.info.NumPieces() {
 					return
 				}
-				if !s.present(i, stats) {
-					continue
+				ok := s.present(i, stats)
+				if ok {
+					ok, _ = s.Verify(i)
 				}
-				if ok, err := s.Verify(i); ok && err == nil {
-					found(i)
-				}
+				result(i, ok)
 			}
 		})
 	}

@@ -50,10 +50,12 @@ func check(t *testing.T, s *Store) []int {
 	t.Helper()
 	var mu sync.Mutex
 	var good []int
-	err := s.Check(t.Context(), func(i int) {
+	err := s.Check(t.Context(), func(i int, ok bool) {
 		mu.Lock()
 		defer mu.Unlock()
-		good = append(good, i)
+		if ok {
+			good = append(good, i)
+		}
 	})
 	if err != nil {
 		t.Fatal(err)
