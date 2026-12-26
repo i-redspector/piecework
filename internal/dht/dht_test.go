@@ -317,6 +317,7 @@ func TestNoPingStorm(t *testing.T) {
 			}
 		}
 		time.Sleep(30 * time.Second)
+		synctest.Wait()
 		if h.Sent > 100000 {
 			t.Error("10 nodes have sent", h.Sent, "bytes")
 		}
