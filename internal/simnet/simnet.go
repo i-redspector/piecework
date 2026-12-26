@@ -49,6 +49,8 @@ type Host struct {
 	nextPort  int
 	blockTCP  bool
 
+	lastPacket time.Time // when the last packet arrives
+
 	Sent, Dropped int64 // bytes and packets
 }
 
@@ -438,6 +440,15 @@ func (c *packetConn) WriteTo(b []byte, to net.Addr) (int, error) {
 	}
 	if j := c.h.link.Jitter; j > 0 {
 		at = at.Add(rand.N(j))
+	} else {
+		// Timers for the same time fire in any order, and packets should not
+		// overtake each other because of that.
+		c.h.mu.Lock()
+		if !at.After(c.h.lastPacket) {
+			at = c.h.lastPacket.Add(1)
+		}
+		c.h.lastPacket = at
+		c.h.mu.Unlock()
 	}
 	p := packet{append([]byte(nil), b...), netip.AddrPortFrom(c.h.addr, uint16(c.port))}
 	time.AfterFunc(time.Until(at), func() {

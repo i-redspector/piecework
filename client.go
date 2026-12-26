@@ -24,6 +24,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/i-redspector/piecework/internal/dht"
+	"github.com/i-redspector/piecework/internal/tracker"
 	"github.com/i-redspector/piecework/internal/wire"
 	"github.com/i-redspector/piecework/metainfo"
 )
@@ -45,6 +47,7 @@ type Config struct {
 	UploadLimit   int    // bytes per second for all torrents, no limit by default
 	DownloadLimit int
 	NoDHT         bool
+	DHTNodes      []string // to ask first instead of those in the variable DHTNodes
 	NoPEX         bool
 	NoUTP         bool
 	Log           *slog.Logger // nothing is logged by default
@@ -67,9 +70,13 @@ type Client struct {
 	net       network
 	id        [20]byte
 	port      int
+	ctx       context.Context
+	cancel    context.CancelFunc
 	ln        net.Listener
+	udp       net.PacketConn // nil without DHT and uTP
+	trackers  *tracker.Client
 	up, down  *limiter
-	dht       *dhtNode
+	dht       *dht.Node
 	verifiers int
 	wg        sync.WaitGroup
 	greeting  chan struct{} // holds a token for each handshake
@@ -115,6 +122,12 @@ func New(cfg Config) (*Client, error) {
 		return nil, err
 	}
 	c.port = portOf(c.ln.Addr())
+	c.trackers = &tracker.Client{ListenPacket: func() (net.PacketConn, error) { return c.net.ListenPacket(0) }}
+	c.ctx, c.cancel = context.WithCancel(context.Background())
+	if err := c.startUDP(); err != nil {
+		c.ln.Close()
+		return nil, err
+	}
 	c.wg.Go(func() { c.accept(c.ln, false) })
 	return c, nil
 }
@@ -212,7 +225,17 @@ func (c *Client) Close() error {
 		t.cancel(ErrClosed)
 	}
 	c.ln.Close()
+	for _, t := range torrents {
+		<-t.stopped
+	}
+	c.cancel()
+	if c.udp != nil {
+		c.udp.Close()
+	}
 	c.wg.Wait()
+	if c.dht != nil && c.cfg.StateDir != "" && c.dht.Len() > 0 {
+		return writeFile(filepath.Join(c.cfg.StateDir, "dht"), c.dht.Save())
+	}
 	return nil
 }
 

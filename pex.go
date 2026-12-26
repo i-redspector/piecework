@@ -1,11 +1,11 @@
 package piecework
 
 import (
-	"encoding/binary"
 	"net/netip"
 	"time"
 
 	"github.com/i-redspector/piecework/internal/bencode"
+	"github.com/i-redspector/piecework/internal/netaddr"
 	"github.com/i-redspector/piecework/internal/wire"
 )
 
@@ -19,7 +19,7 @@ func (p *peer) sendPEX() {
 		if q == p || q.closed || !q.listen.IsValid() || q.listen == p.listen {
 			continue
 		}
-		if !isGlobal(q.listen.Addr()) && isGlobal(p.addr.Addr()) {
+		if !netaddr.Global(q.listen.Addr()) && netaddr.Global(p.addr.Addr()) {
 			continue // would be of no use there
 		}
 		flags := byte(0)
@@ -46,9 +46,9 @@ func (p *peer) sendPEX() {
 		p.pexSent[a] = true
 		n++
 		if a.Addr().Is4() {
-			added, flags = appendCompact(added, a), append(flags, f)
+			added, flags = netaddr.Append(added, a), append(flags, f)
 		} else {
-			added6, flags6 = appendCompact(added6, a), append(flags6, f)
+			added6, flags6 = netaddr.Append(added6, a), append(flags6, f)
 		}
 	}
 	m := 0
@@ -59,9 +59,9 @@ func (p *peer) sendPEX() {
 		delete(p.pexSent, a)
 		m++
 		if a.Addr().Is4() {
-			dropped = appendCompact(dropped, a)
+			dropped = netaddr.Append(dropped, a)
 		} else {
-			dropped6 = appendCompact(dropped6, a)
+			dropped6 = netaddr.Append(dropped6, a)
 		}
 	}
 	if n+m == 0 {
@@ -84,26 +84,11 @@ func (p *peer) gotPEX(b []byte) error {
 		return nil
 	}
 	p.pexNext = time.Now().Add(45 * time.Second)
-	list := append(ParseCompact(d.Get("added").Bytes(), 4), ParseCompact(d.Get("added6").Bytes(), 16)...)
+	list := append(netaddr.Parse(d.Get("added").Bytes(), 6), netaddr.Parse(d.Get("added6").Bytes(), 18)...)
 	if len(list) > 2*maxPEX {
 		list = list[:2*maxPEX]
 	}
 	// Without mu, because this is called with it.
 	go t.addPeers(fromPEX, p.addr.Addr(), list)
 	return nil
-}
-
-func appendCompact(b []byte, a netip.AddrPort) []byte {
-	b = append(b, a.Addr().AsSlice()...)
-	return binary.BigEndian.AppendUint16(b, a.Port())
-}
-
-// ParseCompact reads addresses that each have size bytes and then the port.
-func ParseCompact(b []byte, size int) []netip.AddrPort {
-	var list []netip.AddrPort
-	for ; len(b) >= size+2; b = b[size+2:] {
-		ip, _ := netip.AddrFromSlice(b[:size])
-		list = append(list, netip.AddrPortFrom(ip.Unmap(), binary.BigEndian.Uint16(b[size:])))
-	}
-	return list
 }

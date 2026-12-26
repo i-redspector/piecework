@@ -6,6 +6,7 @@ import (
 	"net/netip"
 	"time"
 
+	"github.com/i-redspector/piecework/internal/netaddr"
 	"github.com/i-redspector/piecework/internal/wire"
 )
 
@@ -45,7 +46,7 @@ func (t *Torrent) addPeers(from source, origin netip.Addr, addrs []netip.AddrPor
 	defer t.mu.Unlock()
 	for _, a := range addrs {
 		a = netip.AddrPortFrom(a.Addr().Unmap(), a.Port())
-		if !isGlobal(a.Addr()) && isGlobal(origin) || from >= fromDHT && a.Port() < 1024 {
+		if !netaddr.Believe(a, origin) || from >= fromDHT && a.Port() < 1024 {
 			continue
 		}
 		t.addCandidate(a)
@@ -55,8 +56,7 @@ func (t *Torrent) addPeers(from source, origin netip.Addr, addrs []netip.AddrPor
 
 func (t *Torrent) addCandidate(a netip.AddrPort) {
 	a = netip.AddrPortFrom(a.Addr().Unmap(), a.Port())
-	ip := a.Addr()
-	if !a.IsValid() || a.Port() == 0 || ip.IsUnspecified() || ip.IsMulticast() || ip == netip.AddrFrom4([4]byte{255, 255, 255, 255}) {
+	if !netaddr.Usable(a) {
 		return
 	}
 	if t.candidates[a] != nil {
@@ -72,15 +72,6 @@ func (t *Torrent) addCandidate(a netip.AddrPort) {
 		}
 	}
 	t.candidates[a] = &candidate{}
-}
-
-var sharedNet = netip.MustParsePrefix("100.64.0.0/10")
-
-// isGlobal tells whether an address is on the internet and not in a local
-// network.
-func isGlobal(ip netip.Addr) bool {
-	ip = ip.Unmap()
-	return ip.IsGlobalUnicast() && !ip.IsPrivate() && !sharedNet.Contains(ip)
 }
 
 // dialMore opens connections as long as there are too few.

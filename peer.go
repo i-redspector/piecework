@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/i-redspector/piecework/internal/bencode"
+	"github.com/i-redspector/piecework/internal/netaddr"
 	"github.com/i-redspector/piecework/internal/wire"
 )
 
@@ -194,7 +195,7 @@ func (t *Torrent) admit(p *peer) error {
 			}
 		}
 	}
-	if len(t.peers) >= t.c.cfg.MaxPeers || same >= maxPerAddr && isGlobal(p.addr.Addr()) {
+	if len(t.peers) >= t.c.cfg.MaxPeers || same >= maxPerAddr && netaddr.Global(p.addr.Addr()) {
 		return errFull
 	}
 	return nil
@@ -450,7 +451,7 @@ func (p *peer) handle(m *wire.Message) error {
 
 	case wire.Port:
 		if t.c.dht != nil && m.Index > 0 && !t.private() {
-			t.c.dht.Ping(netip.AddrPortFrom(p.addr.Addr(), uint16(m.Index)))
+			t.c.dht.AddNode(t.c.ctx, netip.AddrPortFrom(p.addr.Addr(), uint16(m.Index)))
 		}
 	case wire.Extended:
 		return p.extended(m)
