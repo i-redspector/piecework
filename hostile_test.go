@@ -742,7 +742,10 @@ func TestDiskError(t *testing.T) {
 		defer c.Close()
 		x := add(t, c, tor, seed)
 		time.Sleep(time.Second)
-		x.store.Close()
+		x.mu.Lock()
+		store := x.store
+		x.mu.Unlock()
+		store.Close()
 		if err := x.Wait(t.Context()); !errors.Is(err, os.ErrClosed) {
 			t.Error("got", err)
 		}
