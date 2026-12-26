@@ -227,6 +227,32 @@ func TestSilentPeers(t *testing.T) {
 	})
 }
 
+// The last blocks must not wait for a very slow peer.
+func TestSlowPeer(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		dir, tor := content(t, 1<<18, 5*mb)
+		n := newNet(t)
+		to := t.TempDir()
+		c := start(t, n.Host("10.0.0.99", simnet.Link{Delay: 20 * time.Millisecond}), to)
+		defer c.Close()
+		x := add(t, c, tor)
+		watch(t, x)
+		for i, up := range []float64{2e3, 1 * mb} {
+			seed := start(t, n.Host(fmt.Sprintf("10.0.0.%d", i+1), simnet.Link{Up: up, Delay: 20 * time.Millisecond}), dir)
+			defer seed.Close()
+			add(t, seed, tor)
+			x.AddPeer(seed.testAddr())
+			time.Sleep(time.Second) // the slow one gets the first requests
+		}
+		d := wait(t, x, time.Minute)
+		t.Log("took", d)
+		if d > 8*time.Second {
+			t.Error("too slow")
+		}
+		same(t, tor.Info, dir, to)
+	})
+}
+
 // A peer that rejects everything must not cause an endless exchange.
 func TestRejectingPeer(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {

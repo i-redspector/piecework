@@ -93,6 +93,10 @@ func take(free *time.Time, start time.Time, n int, rate float64) time.Time {
 
 // transfer books n bytes from h to o and returns when they arrive. It returns
 // false if the queue is full.
+//
+// The time on the link of o is booked now and not when the bytes get there. So if
+// a slow and a fast host send to the same one, it should have no limit for Down.
+// Otherwise the fast one would wait behind the slow one.
 func (h *Host) transfer(o *Host, n int, queue time.Duration) (time.Time, bool) {
 	now := time.Now()
 	h.mu.Lock()
