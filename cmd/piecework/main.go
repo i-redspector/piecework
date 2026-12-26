@@ -199,16 +199,16 @@ func seed(ctx context.Context, args []string) error {
 	var o options
 	o.flags(f)
 	parse(f, args, "torrent file", "directory")
-	o.cfg.Dir = f.Arg(1)
+	o.cfg.Dir, o.cfg.SeedOnly = f.Arg(1), true
 	tor, _, err := read(f.Arg(0))
 	if err != nil {
 		return err
 	}
-	if tor != nil {
-		// Without this, a wrong directory would start a download.
-		if _, err := os.Stat(filepath.Join(o.cfg.Dir, tor.Info.Name)); err != nil {
-			return err
-		}
+	if tor == nil {
+		return errors.New("needs a torrent file, a magnet link doesn't say what is in the files")
+	}
+	if _, err := os.Stat(filepath.Join(o.cfg.Dir, tor.Info.Name)); err != nil {
+		return err
 	}
 	c, t, err := o.start(f.Arg(0))
 	if err != nil {

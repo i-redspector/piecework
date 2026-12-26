@@ -180,6 +180,9 @@ func (t *Torrent) open() error {
 		}
 	}
 	t.mu.Unlock()
+	if t.nhave < n && t.c.cfg.SeedOnly {
+		return fmt.Errorf("only %d of %d pieces are right", t.nhave, n)
+	}
 	if t.nhave < n {
 		// After this, only a check can tell what is in the files, until the
 		// torrent is closed properly.

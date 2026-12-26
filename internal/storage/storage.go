@@ -33,6 +33,7 @@ type Store struct {
 	mu     sync.Mutex
 	open   map[int]*handle // by the number of the file
 	clock  int
+	dirty  bool // something was written since the last Sync
 	closed bool
 }
 
@@ -86,6 +87,7 @@ func (s *Store) acquire(i int, write bool) (*handle, error) {
 	if s.closed {
 		return nil, fs.ErrClosed
 	}
+	s.dirty = s.dirty || write
 	h := s.open[i]
 	if h != nil && write && !h.writable {
 		s.drop(i, h)
@@ -245,8 +247,15 @@ func (s *Store) Create() error {
 	return nil
 }
 
-// Sync makes sure that everything written so far is on the disk.
+// Sync makes sure that everything written so far is on the disk, and that Stat
+// shows its final time.
 func (s *Store) Sync() error {
+	s.mu.Lock()
+	dirty := s.dirty
+	s.mu.Unlock()
+	if !dirty {
+		return nil // so files that can only be read are no problem
+	}
 	for i, f := range s.info.Files {
 		if f.Pad || f.Length == 0 {
 			continue
@@ -262,6 +271,13 @@ func (s *Store) Sync() error {
 		if err != nil {
 			return err
 		}
+	}
+	// Windows may set the time of a file only when it is closed.
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.dirty = false
+	for i, h := range s.open {
+		s.drop(i, h)
 	}
 	return nil
 }

@@ -607,3 +607,48 @@ func TestStrangeAddresses(t *testing.T) {
 		t.Error(len(x.candidates), "candidates")
 	}
 }
+
+// Someone who wants to share files must not get them overwritten because they are
+// not the right ones.
+func TestSeedOnly(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		dir, tor := content(t, 1<<16, mb)
+		changed := copyDir(t, tor.Info, dir, true)
+		name := filepath.Join(changed, tor.Info.Files[0].Path)
+		before, _ := os.ReadFile(name)
+		n := newNet(t)
+		seed := start(t, n.Host("10.0.0.1", fastLink), dir)
+		defer seed.Close()
+		add(t, seed, tor)
+		c := start(t, n.Host("10.0.0.2", fastLink), changed, func(c *Config) { c.SeedOnly = true })
+		defer c.Close()
+		x := add(t, c, tor, seed)
+		if err := x.Wait(t.Context()); err == nil || !strings.Contains(err.Error(), "0 of 16") {
+			t.Error("got", err)
+		}
+		time.Sleep(time.Minute)
+		if after, _ := os.ReadFile(name); !bytes.Equal(before, after) {
+			t.Error("the file has changed")
+		}
+	})
+}
+
+// When the disk is full or gone, the torrent stops and says why.
+func TestDiskError(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		dir, tor := content(t, 1<<16, 5*mb)
+		n := newNet(t)
+		seed := start(t, n.Host("10.0.0.1", fastLink), dir)
+		defer seed.Close()
+		add(t, seed, tor)
+		c := start(t, n.Host("10.0.0.2", fastLink), t.TempDir())
+		defer c.Close()
+		x := add(t, c, tor, seed)
+		time.Sleep(time.Second)
+		x.store.Close()
+		if err := x.Wait(t.Context()); !errors.Is(err, os.ErrClosed) {
+			t.Error("got", err)
+		}
+		<-x.Stopped()
+	})
+}

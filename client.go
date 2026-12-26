@@ -47,6 +47,7 @@ type Config struct {
 	UploadSlots   int    // peers that can download at the same time, 8 by default
 	UploadLimit   int    // bytes per second for all torrents, no limit by default
 	DownloadLimit int
+	SeedOnly      bool // torrents fail if their files are not complete
 	NoDHT         bool
 	DHTNodes      []string // to ask first instead of those in the variable DHTNodes
 	NoPEX         bool
