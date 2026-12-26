@@ -271,6 +271,42 @@ func TestFlood(t *testing.T) {
 	})
 }
 
+// Nodes that don't keep each other must not send pings back and forth.
+func TestNoPingStorm(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		sim := simnet.New()
+		defer time.Sleep(time.Minute)
+		h := sim.Host("20.0.0.1", simnet.Link{Delay: time.Millisecond})
+		var nodes []*Node
+		for i := range 10 { // all at the same address
+			pc, _ := h.ListenPacket(1000 + i)
+			defer pc.Close()
+			n := New(Config{Log: slog.New(slog.DiscardHandler),
+				Send: func(b []byte, to netip.AddrPort) { pc.WriteTo(b, net.UDPAddrFromAddrPort(to)) }})
+			nodes = append(nodes, n)
+			go func() {
+				b := make([]byte, 2000)
+				for {
+					size, from, err := pc.ReadFrom(b)
+					if err != nil {
+						return
+					}
+					n.Handle(b[:size], from.(*net.UDPAddr).AddrPort())
+				}
+			}()
+		}
+		for i := range nodes {
+			for j := range nodes {
+				nodes[i].AddNode(t.Context(), netip.AddrPortFrom(h.Addr(), uint16(1000+j)))
+			}
+		}
+		time.Sleep(30 * time.Second)
+		if h.Sent > 100000 {
+			t.Error("10 nodes have sent", h.Sent, "bytes")
+		}
+	})
+}
+
 func TestTable(t *testing.T) {
 	var tab table
 	self := randomID()

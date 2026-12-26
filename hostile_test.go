@@ -197,7 +197,6 @@ func TestViolations(t *testing.T) {
 		"have far away":         b(wire.Message{ID: wire.Have, Index: 1<<32 - 1}),
 		"short bit field":       b(wire.Message{ID: wire.Bitfield, Data: []byte{0xff, 0xff}}),
 		"spare bits":            b(wire.Message{ID: wire.Bitfield, Data: []byte{0xff, 0xff, 0xff}}),
-		"two bit fields":        b(wire.Message{ID: wire.HaveNone}) + b(wire.Message{ID: wire.HaveAll}),
 		"request of nothing":    b(wire.Message{ID: wire.Request}),
 		"request after the end": b(wire.Message{ID: wire.Request, Index: 20, Length: 1}),
 		"request too long":      b(wire.Message{ID: wire.Request, Length: 1 << 17}),
@@ -251,6 +250,7 @@ func TestOddities(t *testing.T) {
 			c.send(wire.Message{ID: wire.Piece, Data: make([]byte, 100)})
 			c.send(wire.Message{ID: wire.Piece, Index: 1 << 31, Data: make([]byte, 100)})
 			c.send(wire.Message{ID: wire.HaveNone})
+			c.send(wire.Message{ID: wire.Bitfield, Data: []byte{0x80}})
 			c.send(wire.Message{ID: wire.Extended, Ext: 77, Data: []byte("?")})
 			c.send(wire.Message{ID: wire.Extended, Data: []byte("d1:mli1ee4:reqqi-5e1:p1:x1:v3:\x1b[Je")})
 			for i := range uint32(4) {

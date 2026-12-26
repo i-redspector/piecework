@@ -388,15 +388,23 @@ func (p *peer) handle(m *wire.Message) error {
 		p.gotPiece(int(m.Index))
 		t.fill(p)
 	case wire.Bitfield, wire.HaveAll, wire.HaveNone:
+		if m.ID == wire.Bitfield && !wire.Bits(m.Data).Fits(n) {
+			return violation("bit field with %d bytes for %d pieces", len(m.Data), n)
+		}
 		if p.gotField || p.nhas > 0 {
-			return violation("message %d comes too late", m.ID)
+			// This should only be the first message, but aria2 sends another bit
+			// field in place of many Have messages.
+			for i := range n {
+				if m.ID == wire.HaveAll || m.ID == wire.Bitfield && wire.Bits(m.Data).Has(i) {
+					p.gotPiece(i)
+				}
+			}
+			t.fill(p)
+			break
 		}
 		p.gotField = true
 		switch m.ID {
 		case wire.Bitfield:
-			if !wire.Bits(m.Data).Fits(n) {
-				return violation("bit field with %d bytes for %d pieces", len(m.Data), n)
-			}
 			p.has = m.Data
 			p.nhas = p.has.Count()
 		case wire.HaveAll:

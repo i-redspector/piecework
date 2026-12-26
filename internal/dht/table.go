@@ -75,26 +75,35 @@ func (t *table) remove(self ID, e *entry) {
 
 func (t *table) insert(self ID, e *entry) {
 	b := t.bucket(self, e.id)
-	for i, o := range *b {
+	switch i := place(*b, e.contact); {
+	case i == len(*b):
+		*b = append(*b, e)
+	case i >= 0:
+		(*b)[i] = e
+	}
+}
+
+// place returns where a node can go in a bucket, or -1.
+func place(b []*entry, c contact) int {
+	for i, o := range b {
 		// One address gets one place in a bucket. Otherwise a single computer
 		// could fill it.
-		if o.id == e.id || o.addr.Addr() == e.addr.Addr() && netaddr.Global(e.addr.Addr()) {
+		if o.id == c.id || o.addr.Addr() == c.addr.Addr() && netaddr.Global(c.addr.Addr()) {
 			if o.fails > 0 {
-				(*b)[i] = e
+				return i
 			}
-			return
+			return -1
 		}
 	}
-	if len(*b) < k {
-		*b = append(*b, e)
-		return
+	if len(b) < k {
+		return len(b)
 	}
-	for i, o := range *b {
-		if o.fails > 0 || secure(e.id, e.addr.Addr()) && !secure(o.id, o.addr.Addr()) {
-			(*b)[i] = e
-			return
+	for i, o := range b {
+		if o.fails > 0 || secure(c.id, c.addr.Addr()) && !secure(o.id, o.addr.Addr()) {
+			return i
 		}
 	}
+	return -1
 }
 
 // seen notes a query from a node. It returns whether the node is known, and
@@ -109,9 +118,8 @@ func (t *table) seen(self ID, c contact, now time.Time) (known, room bool) {
 			e.seen = now
 			return true, false
 		}
-		room = room || e.fails > 0
 	}
-	return false, room || len(b) < k
+	return false, place(b, c) >= 0
 }
 
 // failed notes that a node has not answered.

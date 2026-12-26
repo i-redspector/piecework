@@ -64,6 +64,7 @@ const (
 	maxPeers     = 200  // for each of them
 	maxValues    = 50   // that fit in an answer without making it a large packet
 	maxQueries   = 1000 // that wait for an answer
+	maxPinged    = 1000 // new nodes that are asked in a minute
 	secretTime   = 5 * time.Minute
 
 	// Each address can ask this often. More would only be useful to make us send
@@ -96,6 +97,7 @@ type Node struct {
 	changed  time.Time                           // when the secret did
 	rates    map[netip.Addr]int
 	rateFrom time.Time
+	pinged   map[netip.AddrPort]bool   // in the last minute, because of their queries
 	votes    map[netip.Addr]netip.Addr // who says that we have which address
 	saved    []contact
 }
@@ -115,7 +117,7 @@ type contact struct {
 func New(cfg Config) *Node {
 	n := &Node{
 		cfg: cfg, id: randomID(), queries: map[string]*query{}, peers: map[ID]map[netip.AddrPort]time.Time{},
-		rates: map[netip.Addr]int{}, votes: map[netip.Addr]netip.Addr{},
+		rates: map[netip.Addr]int{}, votes: map[netip.Addr]netip.Addr{}, pinged: map[netip.AddrPort]bool{},
 	}
 	rand.Read(n.secret[0][:])
 	rand.Read(n.secret[1][:])
@@ -252,9 +254,10 @@ func resolve(ctx context.Context, host string) []netip.AddrPort {
 	return list
 }
 
-// expire forgets old peers, votes and rates.
+// expire is called each minute and forgets what is old.
 func (n *Node) expire() {
 	now := time.Now()
+	clear(n.pinged)
 	for h, peers := range n.peers {
 		for a, t := range peers {
 			if now.Sub(t) > peerLifetime {
@@ -373,9 +376,13 @@ func (n *Node) answer(v bencode.Value, from netip.AddrPort) bencode.Dict {
 	}
 	// A node that says it is read-only (BEP 43) is not worth keeping.
 	if ro, _ := v.Get("ro").Int(); ro != 1 && from.Addr().Is4() {
-		if known, room := n.table.seen(n.id, contact{ID(id), from}, time.Now()); !known && room {
+		known, room := n.table.seen(n.id, contact{ID(id), from}, time.Now())
+		if !known && room && !n.pinged[from] && len(n.pinged) < maxPinged {
 			// It gets a place only when it has answered us, since the sender of
-			// a packet can be a lie.
+			// a packet can be a lie. One try a minute is enough. Without that
+			// limit, two nodes that both don't keep the other for some reason
+			// would send each other pings without end.
+			n.pinged[from] = true
 			go n.query(context.Background(), from, "ping", nil)
 		}
 	}

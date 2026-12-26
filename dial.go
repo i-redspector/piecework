@@ -181,5 +181,5 @@ func (t *Torrent) dial(a netip.AddrPort, c *candidate) {
 		delete(t.candidates, a) // the tracker may name it again
 		return
 	}
-	c.next = time.Now().Add(15 * time.Second << (2 * c.fails))
+	c.next = time.Now().Add(15 * time.Second << (2 * max(0, c.fails-1)))
 }
