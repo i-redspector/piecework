@@ -401,7 +401,9 @@ func (c *Conn) onTimer() {
 	}
 	c.timeout = min(2*c.timeout, maxTimeout)
 	if len(c.out) > 0 {
-		c.cc.timedOut()
+		if c.window >= maxPayload { // otherwise it only had no room
+			c.cc.timedOut()
+		}
 		c.recover = c.seq - 1
 		c.loseAll()
 	}

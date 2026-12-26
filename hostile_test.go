@@ -83,6 +83,65 @@ func TestPoison(t *testing.T) {
 	})
 }
 
+// poisoned starts peers that have all files, most of them with wrong data.
+func poisoned(t *testing.T, tor *metainfo.Torrent, dir string, x *Torrent, n *simnet.Net, link simnet.Link, liars, honest int) {
+	for i := range liars + honest {
+		from := copyDir(t, tor.Info, dir, false)
+		p := start(t, n.Host(fmt.Sprintf("10.0.1.%d", i+1), link), from, func(c *Config) { c.Log = nil })
+		t.Cleanup(func() { p.Close() })
+		wait(t, add(t, p, tor), time.Second)
+		if i < liars {
+			b, _ := os.ReadFile(filepath.Join(copyDir(t, tor.Info, dir, true), tor.Info.Files[0].Path))
+			os.WriteFile(filepath.Join(from, tor.Info.Files[0].Path), b, 0o644)
+		}
+		x.AddPeer(p.testAddr())
+	}
+}
+
+// A single liar is found with the first piece.
+func TestOneLiar(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		dir, tor := content(t, 1<<16, 5*mb)
+		n := newNet(t)
+		c := start(t, n.Host("10.0.0.99", fastLink), t.TempDir(), func(c *Config) { c.Log = nil })
+		defer c.Close()
+		x := add(t, c, tor)
+		watch(t, x)
+		poisoned(t, tor, dir, x, n, fastLink, 1, 0)
+		time.Sleep(2 * time.Second)
+		if !c.banned(netip.MustParseAddr("10.0.1.1")) {
+			t.Error("the liar is not banned")
+		}
+	})
+}
+
+// The peers are so slow that all of them send a part of each piece, and most of
+// them lie. If pieces were just tried again, hardly any would ever be right.
+func TestManyLiars(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		dir, tor := content(t, 1<<21, 8*mb)
+		n := newNet(t)
+		to := t.TempDir()
+		c := start(t, n.Host("10.0.0.99", fastLink), to, func(c *Config) { c.Log = nil })
+		defer c.Close()
+		x := add(t, c, tor)
+		watch(t, x)
+		poisoned(t, tor, dir, x, n, simnet.Link{Up: 100e3, Delay: 20 * time.Millisecond}, 9, 3)
+		d := wait(t, x, 10*time.Minute)
+		same(t, tor.Info, dir, to)
+		s := x.Stats()
+		t.Logf("took %v, wasted %d", d, s.Wasted)
+		if s.Wasted > 4*tor.Info.Length {
+			t.Errorf("wasted %d bytes", s.Wasted)
+		}
+		for i := range 12 {
+			if got, want := c.banned(netip.MustParseAddr(fmt.Sprintf("10.0.1.%d", i+1))), i < 9; got && !want {
+				t.Errorf("host %d is banned", i+1)
+			}
+		}
+	})
+}
+
 // raw is a peer that does what a test wants.
 type raw struct {
 	net.Conn
@@ -144,12 +203,24 @@ func TestSilentPeers(t *testing.T) {
 			}))
 		}
 		time.Sleep(time.Second) // they get all the first requests
+		x.mu.Lock()
+		if len(x.active) == 0 {
+			t.Error("nothing was requested")
+		}
+		x.mu.Unlock()
+		time.Sleep(snubTime + time.Second)
+		x.mu.Lock()
+		for _, a := range x.active {
+			if a.free < len(a.blocks) {
+				t.Errorf("only %d of %d blocks of piece %d can be requested from others", a.free, len(a.blocks), a.index)
+			}
+		}
+		x.mu.Unlock()
 		seed := start(t, n.Host("10.0.0.50", fastLink), dir)
 		defer seed.Close()
 		add(t, seed, tor)
 		x.AddPeer(seed.testAddr())
-		// The seed needs 5 s, and it takes 30 s to give up on the others.
-		if d := wait(t, x, time.Minute); d > 40*time.Second {
+		if d := wait(t, x, time.Minute); d > 10*time.Second {
 			t.Error("took", d)
 		}
 		same(t, tor.Info, dir, to)

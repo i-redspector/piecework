@@ -23,6 +23,7 @@ const (
 type ledbat struct {
 	window float64 // bytes
 	slow   bool    // slow start: the window still doubles in each round trip
+	thresh float64 // where slow start ends, half of what was too much the last time
 
 	base    [3]uint32 // smallest delay of this and the previous minutes
 	bases   int
@@ -33,7 +34,7 @@ type ledbat struct {
 
 func (l *ledbat) init() {
 	l.window = 10 * maxPayload
-	l.slow = true
+	l.slow, l.thresh = true, maxWindow
 }
 
 // before compares times that wrap around.
@@ -78,9 +79,9 @@ func (l *ledbat) acked(bytes, flying int, sample uint32, now time.Time) {
 	if l.slow {
 		if wait < target/2 {
 			if full {
-				l.window += float64(bytes)
+				l.window = min(l.window+float64(bytes), l.thresh)
 			}
-			l.window = min(l.window, maxWindow)
+			l.slow = l.window < l.thresh
 			return
 		}
 		l.slow = false
@@ -101,6 +102,7 @@ func (l *ledbat) lost() {
 
 // timedOut is called when nothing has come back for a long time.
 func (l *ledbat) timedOut() {
+	l.thresh = max(l.window/2, minWindow)
 	l.window = minWindow
-	l.slow = true
+	l.slow = l.window < l.thresh
 }

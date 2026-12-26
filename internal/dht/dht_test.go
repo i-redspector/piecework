@@ -261,6 +261,22 @@ func TestFlood(t *testing.T) {
 		if answers >= rateLimit {
 			t.Error(answers, "answers in no time")
 		}
+		// An answer must come from the node that was asked.
+		var asked []byte
+		n.cfg.Send = func(b []byte, _ netip.AddrPort) { asked = b }
+		go n.query(t.Context(), from(1), "ping", nil)
+		synctest.Wait()
+		q, _ := bencode.Decode(asked)
+		answer := bencode.Append(nil, bencode.Dict{"t": q.Get("t"), "y": "r", "r": bencode.Dict{"id": id[:]}})
+		n.Handle(answer, from(2))
+		if n.Len() > 0 {
+			t.Error("answer from someone else was accepted")
+		}
+		n.Handle(answer, from(1))
+		if n.Len() != 1 {
+			t.Error("answer was not accepted")
+		}
+		n.table = table{}
 		// Whoever fakes an answer must guess the number of the query.
 		for i := range 1000 {
 			n.Handle(bencode.Append(nil, bencode.Dict{"t": fmt.Sprint(i), "y": "r", "r": bencode.Dict{"id": id[:]}}), from(i))

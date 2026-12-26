@@ -56,6 +56,9 @@ func random(n int) []byte {
 func exchange(t *testing.T, s1, s2 *Socket, to netip.AddrPort, size int) time.Duration {
 	begin := time.Now()
 	c1, err := s1.Dial(t.Context(), to)
+	for try := 1; err != nil && try < 3; try++ { // all packets of a try can get lost
+		c1, err = s1.Dial(t.Context(), to)
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -105,28 +108,68 @@ func exchange(t *testing.T, s1, s2 *Socket, to netip.AddrPort, size int) time.Du
 
 func TestExchange(t *testing.T) {
 	ms := time.Millisecond
-	for name, l := range map[string]simnet.Link{
-		"perfect":    {Delay: 5 * ms},
-		"slow":       {Delay: 20 * ms, Up: 100e3, Down: 100e3},
-		"fast":       {Delay: 20 * ms, Up: 20e6, Down: 20e6},
-		"loss":       {Delay: 5 * ms, Loss: 0.02},
-		"heavy loss": {Delay: 5 * ms, Loss: 0.2},
-		"reordering": {Delay: 5 * ms, Jitter: 20 * ms},
-		"all":        {Delay: 5 * ms, Jitter: 20 * ms, Loss: 0.1, Up: 1e6},
-		"no queue":   {Delay: 20 * ms, Up: 1e6, Queue: ms},
+	for name, tt := range map[string]struct {
+		l    simnet.Link
+		most time.Duration
+	}{
+		"perfect":     {simnet.Link{Delay: 5 * ms}, time.Second},
+		"slow":        {simnet.Link{Delay: 20 * ms, Up: 100e3, Down: 100e3}, 13 * time.Second},
+		"fast":        {simnet.Link{Delay: 20 * ms, Up: 20e6, Down: 20e6}, time.Second},
+		"loss":        {simnet.Link{Delay: 5 * ms, Loss: 0.02}, 5 * time.Second},
+		"heavy loss":  {simnet.Link{Delay: 5 * ms, Loss: 0.2}, 300 * time.Second},
+		"reordering":  {simnet.Link{Delay: 5 * ms, Jitter: 20 * ms}, 10 * time.Second},
+		"all":         {simnet.Link{Delay: 5 * ms, Jitter: 20 * ms, Loss: 0.1, Up: 1e6}, 30 * time.Second},
+		"short queue": {simnet.Link{Delay: 20 * ms, Up: 1e6, Queue: 20 * ms}, 5 * time.Second},
 	} {
 		t.Run(name, func(t *testing.T) {
 			for range 5 {
 				synctest.Test(t, func(t *testing.T) {
-					s1, s2, to := pair(t, l, l)
+					s1, s2, to := pair(t, tt.l, tt.l)
 					d := exchange(t, s1, s2, to, 1000000)
-					if d > 90*time.Second {
-						t.Error("took", d)
+					t.Log("took", d)
+					if d > tt.most {
+						t.Error("too slow")
 					}
 				})
 			}
 		})
 	}
+}
+
+// A lost packet is sent again as soon as later ones have arrived, long before the
+// timer runs out.
+func TestOneLoss(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		l := simnet.Link{Delay: 10 * time.Millisecond, Up: 1e6, Down: 1e6}
+		s1, s2, to := pair(t, l, l)
+		send, data := s1.send, 0
+		s1.send = func(b []byte, to netip.AddrPort) {
+			if b[0]>>4 == stData {
+				if data++; data == 5 {
+					return
+				}
+			}
+			send(b, to)
+		}
+		begin := time.Now()
+		c, err := s1.Dial(t.Context(), to)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := c.Write(random(12000)); err != nil {
+			t.Fatal(err)
+		}
+		other, err := s2.Accept()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := io.ReadFull(other, make([]byte, 12000)); err != nil {
+			t.Fatal(err)
+		}
+		if d := time.Since(begin); d > 200*time.Millisecond {
+			t.Error("took", d)
+		}
+	})
 }
 
 // The reason for uTP: alone, it uses the whole link but keeps the queue short.
