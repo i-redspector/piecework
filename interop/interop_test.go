@@ -23,6 +23,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -80,19 +81,25 @@ func startTracker(t *testing.T, ip netip.Addr) string {
 	return s.URL + "/announce"
 }
 
+var lastPort atomic.Int32
+
+// freePort returns a port below those that the system gives to others.
 func freePort(t *testing.T) int {
-	for {
-		ln, err := net.Listen("tcp", ":0")
+	lastPort.CompareAndSwap(0, 10000+rand.Int32N(15000))
+	for range 1000 {
+		port := int(lastPort.Add(1))
+		ln, err := net.Listen("tcp", fmt.Sprint(":", port))
 		if err != nil {
-			t.Fatal(err)
+			continue
 		}
-		defer ln.Close()
-		port := ln.Addr().(*net.TCPAddr).Port
+		ln.Close()
 		if pc, err := net.ListenPacket("udp", fmt.Sprint(":", port)); err == nil {
 			pc.Close()
 			return port
 		}
 	}
+	t.Fatal("no free port")
+	return 0
 }
 
 // options for a client.

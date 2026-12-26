@@ -44,7 +44,7 @@ func (t *Torrent) discover() {
 }
 
 func (t *Torrent) askDHT() {
-	for {
+	for soon := 10 * time.Second; ; {
 		select {
 		case <-t.gotInfo:
 			if t.info.Private {
@@ -58,7 +58,9 @@ func (t *Torrent) askDHT() {
 		wait := dhtInterval
 		t.mu.Lock()
 		if len(t.peers) < fewPeers && !t.complete() {
-			wait = time.Minute
+			// Someone else may have started a moment ago too.
+			wait = soon
+			soon = min(2*soon, time.Minute)
 		}
 		t.mu.Unlock()
 		if t.c.dht.Len() == 0 {
