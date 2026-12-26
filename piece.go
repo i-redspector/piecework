@@ -325,7 +325,7 @@ func (t *Torrent) failed(a *active, sums []metainfo.Hash) {
 	for i := range a.blocks {
 		p := a.blocks[i].from
 		s.from = append(s.from, p)
-		single = single && p.addr.Addr() == a.blocks[0].from.addr.Addr()
+		single = single && p.addr.Addr() == s.from[0].addr.Addr()
 		a.blocks[i] = block{}
 	}
 	t.log.Warn("piece is wrong", "piece", a.index, "single", single)

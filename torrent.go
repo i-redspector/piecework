@@ -83,6 +83,7 @@ func (t *Torrent) run() {
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
 	gotInfo := t.gotInfo
+	t.wake()
 	for t.ctx.Err() == nil {
 		select {
 		case <-t.ctx.Done():
@@ -195,7 +196,7 @@ func (t *Torrent) open() error {
 	t.have = have
 	t.log.Info("files are ready", "pieces", n, "have", t.nhave)
 	for p := range t.peers {
-		p.ready()
+		p.ready(false)
 	}
 	if t.nhave == n {
 		t.finished()

@@ -111,7 +111,7 @@ func wait(t testing.TB, x *Torrent, limit time.Duration) time.Duration {
 func TestTransfer(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		dir, tor := content(t, 1<<16, 3*mb, 0, 100, 2*mb, 70000)
-		n := simnet.New()
+		n := newNet(t)
 		link := simnet.Link{Up: mb, Down: 10 * mb, Delay: 20 * time.Millisecond}
 		seed := start(t, n.Host("10.0.0.1", link), dir)
 		defer seed.Close()
@@ -138,7 +138,7 @@ func TestTransfer(t *testing.T) {
 func TestSwarm(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		dir, tor := content(t, 1<<16, 20*mb)
-		n := simnet.New()
+		n := newNet(t)
 		link := simnet.Link{Up: mb, Down: 8 * mb, Delay: 25 * time.Millisecond}
 		seed := start(t, n.Host("10.0.0.1", link), dir)
 		defer seed.Close()
@@ -173,4 +173,11 @@ func TestSwarm(t *testing.T) {
 			t.Error("too slow")
 		}
 	})
+}
+
+// newNet returns a network. At the end of the test, everything that is still on
+// the way has time to arrive, because synctest wants all goroutines to end.
+func newNet(t *testing.T) *simnet.Net {
+	t.Cleanup(func() { time.Sleep(time.Hour) })
+	return simnet.New()
 }

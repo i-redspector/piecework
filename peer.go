@@ -135,7 +135,7 @@ func (t *Torrent) serve(conn net.Conn, addr netip.AddrPort, h *wire.Handshake, i
 	defer t.wg.Done()
 	t.peers[p] = true
 	if t.have != nil {
-		p.ready()
+		p.ready(true)
 	} else if p.fast {
 		p.send(&wire.Message{ID: wire.HaveNone})
 	}
@@ -261,12 +261,19 @@ func (p *peer) send(m *wire.Message) {
 }
 
 // ready is called when the files are ready, or for a new peer if they already
-// are.
-func (p *peer) ready() {
+// are. Then fresh is set.
+func (p *peer) ready(fresh bool) {
 	t := p.t
 	n := t.info.NumPieces()
 	p.has = wire.NewBits(n)
 	switch {
+	case !fresh:
+		// Only the first message can be a bit field, so it is too late for one.
+		for i := range n {
+			if t.have.Has(i) {
+				p.send(&wire.Message{ID: wire.Have, Index: uint32(i)})
+			}
+		}
 	case p.fast && t.nhave == n:
 		p.send(&wire.Message{ID: wire.HaveAll})
 	case p.fast && t.nhave == 0:
