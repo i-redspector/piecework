@@ -56,6 +56,7 @@ func TestPoison(t *testing.T) {
 		c := start(t, n.Host("10.0.0.99", fastLink), to)
 		defer c.Close()
 		x := add(t, c, tor)
+		watch(t, x)
 		for i := range 8 {
 			from := copyDir(t, tor.Info, dir, false)
 			p := start(t, n.Host(fmt.Sprintf("10.0.0.%d", i+1), fastLink), from, func(c *Config) { c.Log = nil })
@@ -134,6 +135,7 @@ func TestSilentPeers(t *testing.T) {
 		c := start(t, n.Host("10.0.0.99", fastLink), to)
 		defer c.Close()
 		x := add(t, c, tor)
+		watch(t, x)
 		for i := range 5 {
 			x.AddPeer(accept(t, n.Host(fmt.Sprintf("10.0.0.%d", i+1), fastLink), tor.Info.Hash(), func(c *raw) {
 				c.send(wire.Message{ID: wire.HaveAll})
@@ -162,6 +164,7 @@ func TestRejectingPeer(t *testing.T) {
 		c := start(t, n.Host("10.0.0.99", fastLink), t.TempDir())
 		defer c.Close()
 		x := add(t, c, tor)
+		watch(t, x)
 		var mu sync.Mutex
 		requests := 0
 		x.AddPeer(accept(t, n.Host("10.0.0.1", fastLink), tor.Info.Hash(), func(c *raw) {
@@ -216,6 +219,7 @@ func TestViolations(t *testing.T) {
 				c := start(t, n.Host("10.0.0.99", fastLink), t.TempDir(), func(c *Config) { c.Log = nil })
 				defer c.Close()
 				x := add(t, c, tor)
+				watch(t, x)
 				gone := make(chan bool, 1)
 				x.AddPeer(accept(t, n.Host("10.0.0.1", fastLink), tor.Info.Hash(), func(c *raw) {
 					io.WriteString(c, s)
@@ -245,6 +249,7 @@ func TestOddities(t *testing.T) {
 		c := start(t, n.Host("10.0.0.99", fastLink), to)
 		defer c.Close()
 		x := add(t, c, tor)
+		watch(t, x)
 		x.AddPeer(accept(t, n.Host("10.0.0.1", fastLink), tor.Info.Hash(), func(c *raw) {
 			io.WriteString(c, "\x00\x00\x00\x03\x63??\x00\x00\x00\x00") // unknown message, keep-alive
 			c.send(wire.Message{ID: wire.Piece, Data: make([]byte, 100)})
@@ -385,6 +390,7 @@ func TestResumeAfterKill(t *testing.T) {
 		keep := func(c *Config) { c.StateDir = state }
 		c := start(t, n.Host("10.0.0.2", fastLink), to, keep)
 		x := add(t, c, tor, seed)
+		watch(t, x)
 		time.Sleep(3 * time.Second)
 		saved, err := os.ReadFile(c.statePath(tor.Info.Hash()))
 		if err != nil {
@@ -413,6 +419,7 @@ func TestForeignFile(t *testing.T) {
 		c := start(t, newNet(t).Host("10.0.0.2", fastLink), to)
 		defer c.Close()
 		x := add(t, c, tor)
+		watch(t, x)
 		if err := x.Wait(t.Context()); err == nil || errors.Is(err, ErrClosed) {
 			t.Error("got", err)
 		}

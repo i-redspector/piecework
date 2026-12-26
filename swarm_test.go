@@ -126,6 +126,7 @@ func TestTransfer(t *testing.T) {
 		c := start(t, n.Host("10.0.0.2", link), to)
 		defer c.Close()
 		x := add(t, c, tor, seed)
+		watch(t, x)
 		d := wait(t, x, time.Minute)
 		same(t, tor.Info, dir, to)
 		t.Log("done after", d)
@@ -158,6 +159,7 @@ func TestSwarm(t *testing.T) {
 			defer c.Close()
 			clients = append(clients, c)
 			torrents = append(torrents, add(t, c, tor, seed))
+			watch(t, torrents[i])
 		}
 		for _, x := range torrents {
 			for _, c := range clients {

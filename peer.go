@@ -95,6 +95,7 @@ type peer struct {
 	uploads  []wire.Block
 	out      []byte
 	idle     time.Time // when one side was last interested
+	age      int       // in seconds
 	down, up meter
 
 	metaID   byte // its number for ut_metadata, 0 if it doesn't have that
@@ -650,6 +651,12 @@ func (p *peer) tick(now time.Time) {
 	}
 	if p.amInterested || p.peerInterested {
 		p.idle = now
+	}
+	if p.age++; p.age == 3 {
+		// If our first messages come together with the handshake, Transmission
+		// 4.0 often doesn't look at them until it gets something else. A seed
+		// has nothing else to say, and both sides would wait for each other.
+		p.send(&wire.Message{ID: wire.KeepAlive})
 	}
 	if now.Sub(p.idle) > uselessTime && t.have != nil && len(t.peers) > t.c.cfg.MaxPeers/2 {
 		p.close(errUseless)

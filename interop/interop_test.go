@@ -249,7 +249,7 @@ func waitFor(t *testing.T, info *metainfo.Info, from, dir string) {
 		return true
 	}
 	for begin := time.Now(); !ok(); time.Sleep(200 * time.Millisecond) {
-		if time.Since(begin) > 90*time.Second {
+		if time.Since(begin) > 60*time.Second {
 			t.Fatal("not complete after", time.Since(begin).Round(time.Second))
 		}
 	}
@@ -314,6 +314,7 @@ func each(t *testing.T, test func(t *testing.T, c client, magnet bool)) {
 }
 
 func TestDownload(t *testing.T) {
+	t.Parallel()
 	each(t, func(t *testing.T, c client, magnet bool) {
 		ip := address(t)
 		dir, file, tor := content(t, startTracker(t, ip))
@@ -330,6 +331,7 @@ func TestDownload(t *testing.T) {
 }
 
 func TestShare(t *testing.T) {
+	t.Parallel()
 	each(t, func(t *testing.T, c client, magnet bool) {
 		dir, file, tor := content(t, startTracker(t, address(t)))
 		ours(t, tor, dir, false)
@@ -345,6 +347,7 @@ func TestShare(t *testing.T) {
 
 // The same without TCP, in both directions.
 func TestUTP(t *testing.T) {
+	t.Parallel()
 	for _, c := range clients {
 		if c.noUTP {
 			continue
@@ -394,6 +397,7 @@ func TestUTP(t *testing.T) {
 // All that the clients know is the address of one of our nodes. They must find
 // each other through it.
 func TestDHT(t *testing.T) {
+	t.Parallel()
 	for _, c := range clients {
 		if c.noDHT {
 			continue
@@ -425,6 +429,7 @@ func TestDHT(t *testing.T) {
 
 // One of us has the files, and all clients download at the same time.
 func TestMixedSwarm(t *testing.T) {
+	t.Parallel()
 	ip := address(t)
 	dir, file, tor := content(t, startTracker(t, ip))
 	ours(t, tor, dir, false, func(c *piecework.Config) { c.UploadLimit = 10e6 })
