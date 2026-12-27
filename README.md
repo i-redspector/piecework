@@ -103,7 +103,9 @@ err = t.Wait(ctx)
 - After every step of some tests, all counters are compared with what they should
   be. `go test -fuzz FuzzPeer .` sends random messages and does the same.
 
-They pass on Linux with x86-64. It was not tested with peers on the internet yet.
+They pass on Linux with x86-64 and arm64, on macOS with arm64 and on Windows with
+x86-64. The tests with other clients run on Linux, and those with aria2 also on
+macOS. It was not tested with peers on the internet yet.
 
 ## Speed
 

@@ -217,7 +217,7 @@ func (s *Store) Stat() ([]Stat, error) {
 }
 
 // Create makes all files that are missing, with their full size. File systems
-// only use space for what is written later.
+// mostly only use space for what is written later.
 func (s *Store) Create() error {
 	for _, f := range s.info.Files {
 		if f.Pad {

@@ -120,8 +120,8 @@ at a time. This way, the memory doesn't depend on the size of the pieces, and wh
 is checked is what the files really have. The system still has the data in its cache,
 so reading it again costs little.
 
-Files get their full size at the start. File systems only use space for what is
-written, so this costs nothing and shows early if something is wrong.
+Files get their full size at the start. Most file systems only use space for what
+is written, so this costs nothing and shows early if something is wrong.
 
 ### Going on after a stop
 

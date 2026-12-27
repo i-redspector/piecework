@@ -20,6 +20,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -190,6 +191,11 @@ var clients = []client{
 }
 
 func need(t *testing.T, names ...string) {
+	if runtime.GOOS == "windows" {
+		// Package managers put a small program in place of the real one there.
+		// Killing that leaves the real one running.
+		t.Skip("programs can't be stopped reliably on Windows")
+	}
 	for _, n := range names {
 		if _, err := exec.LookPath(n); err != nil {
 			missing(t, n)
