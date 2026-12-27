@@ -38,7 +38,7 @@ jobs:
       - run: go test -run '^$' -fuzz FuzzHandle -fuzztime 20s -fuzzminimizetime 1x ./internal/utp
   # Transfers to and from Transmission, libtorrent and aria2.
   interop:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04 # newer ones let transmission-daemon read only its own directories
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
